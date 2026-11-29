@@ -1,0 +1,16 @@
+node_modules
+.next
+out
+.env
+.env*.local
+*.tsbuildinfo
+next-env.d.ts
+public/uploads
+.vercel
+
+# Local-only files
+*.dmg
+*.pkg
+*.zip
+.claude
+.DS_Store

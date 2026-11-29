@@ -1,0 +1,151 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  CLIENT
+}
+
+enum ClientStatus {
+  ACTIVE
+  PAUSED
+}
+
+enum CallOutcome {
+  SUCCESSFUL
+  UNSUCCESSFUL
+  TRANSFERRED
+  VOICEMAIL
+}
+
+/// Single agency per deployment (white-label settings + Retell connection).
+model Agency {
+  id                String    @id @default(cuid())
+  brandName         String    @default("BizRepAi")
+  primaryColor      String    @default("#7c5cff")
+  logoUrl           String?
+  defaultTimezone   String    @default("America/New_York")
+  /// AES-256-GCM ciphertext of the Retell API key. Never sent to the browser.
+  retellApiKey      String?
+  /// Last 4 characters of the key, for "Connected as key_…XXXX".
+  retellKeyLast4    String?
+  retellConnectedAt DateTime?
+  lastSyncedAt      DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+}
+
+model User {
+  id                  String    @id @default(cuid())
+  name                String
+  username            String    @unique
+  email               String?
+  passwordHash        String
+  role                Role
+  /// Null for ADMIN users.
+  clientId            String?
+  client              Client?   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  notificationsSeenAt DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  sessions            Session[]
+
+  @@index([clientId])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  /// SHA-256 of the random cookie token; the raw token is only in the cookie.
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  remember  Boolean  @default(false)
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// Login throttle (keyed by hashed IP and hashed IP+username).
+model LoginAttempt {
+  id        String   @id @default(cuid())
+  key       String
+  success   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([key, createdAt])
+  @@index([createdAt])
+}
+
+model Client {
+  id           String         @id @default(cuid())
+  businessName String
+  /// IANA zone. Null falls back to Agency.defaultTimezone.
+  timezone     String?
+  status       ClientStatus   @default(ACTIVE)
+  notes        String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  users        User[]
+  agents       AgentMapping[]
+  calls        Call[]
+}
+
+model AgentMapping {
+  id            String    @id @default(cuid())
+  retellAgentId String    @unique
+  agentName     String
+  clientId      String
+  client        Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  webhookBound  Boolean   @default(false)
+  lastSyncedAt  DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([clientId])
+}
+
+model Call {
+  id                  String       @id @default(cuid())
+  retellCallId        String       @unique
+  clientId            String?
+  client              Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  /// Retell agent_id (kept even if the mapping is later removed).
+  agentId             String
+  agentName           String?
+  direction           String?
+  callStatus          String?
+  startedAt           DateTime?
+  endedAt             DateTime?
+  durationSeconds     Int          @default(0)
+  fromNumber          String?
+  toNumber            String?
+  outcome             CallOutcome?
+  sentiment           String?
+  disconnectionReason String?
+  transferred         Boolean      @default(false)
+  voicemail           Boolean      @default(false)
+  summary             String?
+  /// Structured turns: [{ speaker: "agent" | "caller", text: string }]
+  transcript          Json?
+  /// Flattened transcript used for search.
+  transcriptText      String?
+  recordingUrl        String?
+  revenue             Decimal?     @db.Decimal(12, 2)
+  analyzedAt          DateTime?
+  raw                 Json?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  @@index([clientId, startedAt])
+  @@index([startedAt])
+  @@index([agentId])
+  @@index([createdAt])
+}
